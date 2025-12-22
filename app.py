@@ -6,9 +6,36 @@ import os
 import base64
 from io import BytesIO
 import random
-
+import requests
 
 DECKS_FILE = "decks.json"
+CARD_DB_FILE = "cards_db.json"  # local cache for searched cards
+
+
+# ---------------------------
+# Page config + styling
+# ---------------------------
+st.set_page_config(
+    page_title="Yu-Gi-Oh Deck Trainer",
+    page_icon="🃏",
+    layout="wide"
+)
+
+st.markdown("""
+<style>
+.block-container { padding-top: 1.1rem; padding-bottom: 2rem; }
+div.stButton > button { border-radius: 12px; padding: 0.6rem 0.9rem; }
+
+.ygo-tile {
+    border: 1px solid rgba(255,255,255,0.08);
+    border-radius: 16px;
+    padding: 12px;
+    background: rgba(255,255,255,0.03);
+}
+.ygo-muted { opacity: 0.85; }
+hr { border: none; border-top: 1px solid rgba(255,255,255,0.08); margin: 14px 0; }
+</style>
+""", unsafe_allow_html=True)
 
 
 # ======================================================
@@ -33,19 +60,13 @@ def crop_artwork_area(full_image: Image.Image) -> Image.Image:
 
 
 def pil_to_bytes(img: Image.Image) -> bytes:
-    """Convert PIL image to raw PNG bytes."""
     buf = BytesIO()
     img.save(buf, format="PNG")
     return buf.getvalue()
 
 
-def bytes_to_pil(data: bytes) -> Image.Image:
-    """Convert raw PNG bytes back to a PIL Image."""
-    return Image.open(BytesIO(data))
-
-
 # ======================================================
-#  STORAGE HELPERS (SAVE/LOAD)
+#  STORAGE HELPERS (SAVE/LOAD DECKS)
 # ======================================================
 
 def encode_image(img_bytes: bytes | None) -> str | None:
@@ -62,20 +83,22 @@ def decode_image(b64str: str | None) -> bytes | None:
 
 def save_decks_to_file(decks):
     encoded = []
-
     for deck in decks:
-        deck_copy = {
-            "name": deck["name"],
-            "cards": []
-        }
-
+        deck_copy = {"name": deck["name"], "cards": []}
         for c in deck["cards"]:
             deck_copy["cards"].append({
-                "name": c["name"],
-                "description": c["description"],
-                "image": encode_image(c["image"]),
+                "name": c.get("name"),
+                "description": c.get("description"),
+                "image": encode_image(c.get("image")),
+                "full_image": encode_image(c.get("full_image")),
+                "type": c.get("type"),
+                "atk": c.get("atk"),
+                "def": c.get("def"),
+                "level": c.get("level"),
+                "race": c.get("race"),
+                "attribute": c.get("attribute"),
+                "id": c.get("id"),
             })
-
         encoded.append(deck_copy)
 
     with open(DECKS_FILE, "w") as f:
@@ -92,16 +115,115 @@ def load_decks_from_file():
     decks = []
     for d in data:
         deck_obj = {"name": d["name"], "cards": []}
-
-        for c in d["cards"]:
+        for c in d.get("cards", []):
             deck_obj["cards"].append({
-                "name": c["name"],
-                "description": c["description"],
-                "image": decode_image(c["image"]),
+                "name": c.get("name"),
+                "description": c.get("description"),
+                "image": decode_image(c.get("image")),
+                "full_image": decode_image(c.get("full_image")),
+                "type": c.get("type"),
+                "atk": c.get("atk"),
+                "def": c.get("def"),
+                "level": c.get("level"),
+                "race": c.get("race"),
+                "attribute": c.get("attribute"),
+                "id": c.get("id"),
             })
-
         decks.append(deck_obj)
     return decks
+
+
+# ======================================================
+#  CARD DATABASE (LOCAL + API)
+# ======================================================
+
+def load_card_db():
+    if not os.path.exists(CARD_DB_FILE):
+        return {}
+    with open(CARD_DB_FILE, "r") as f:
+        return json.load(f)
+
+
+def save_card_db(card_db):
+    with open(CARD_DB_FILE, "w") as f:
+        json.dump(card_db, f)
+
+
+def search_card_db_local(card_db, query):
+    q = query.lower().strip()
+    if not q:
+        return []
+    results = []
+    for name, data in card_db.items():
+        if q in name.lower():
+            results.append({"name": name, **data})
+    return results
+
+
+def fetch_cards_from_api(query):
+    """
+    YGOProDeck API partial-name search via 'fname'
+    """
+    url = "https://db.ygoprodeck.com/api/v7/cardinfo.php"
+    try:
+        resp = requests.get(url, params={"fname": query, "num": 30, "offset": 0}, timeout=7)
+        resp.raise_for_status()
+        data = resp.json()
+        return data.get("data", [])
+    except Exception:
+        return []
+
+
+def convert_api_card_to_db_entry(api_card):
+    name = api_card.get("name")
+    desc = api_card.get("desc")
+    card_images = api_card.get("card_images", [])
+    image_url = card_images[0]["image_url"] if card_images else None
+
+    return name, {
+        "description": desc,
+        "image_url": image_url,
+        "type": api_card.get("type"),
+        "atk": api_card.get("atk"),
+        "def": api_card.get("def"),
+        "level": api_card.get("level"),
+        "race": api_card.get("race"),
+        "attribute": api_card.get("attribute"),
+        "id": api_card.get("id"),
+    }
+
+
+def download_image_to_bytes(url: str | None) -> bytes | None:
+    if not url:
+        return None
+    try:
+        resp = requests.get(url, timeout=10)
+        resp.raise_for_status()
+        return resp.content
+    except Exception:
+        return None
+
+
+def ensure_card_in_local_db(card_db, query):
+    """
+    Searches local first. If not found, fetches from API, stores into local DB,
+    then returns combined matches (local + new).
+    """
+    local = search_card_db_local(card_db, query)
+    if local:
+        return local
+
+    api_cards = fetch_cards_from_api(query)
+    results = []
+    for ac in api_cards:
+        name, entry = convert_api_card_to_db_entry(ac)
+        card_db[name] = entry
+        results.append({"name": name, **entry})
+
+    if results:
+        save_card_db(card_db)
+
+    return results
 
 
 # ======================================================
@@ -110,6 +232,9 @@ def load_decks_from_file():
 
 if "decks" not in st.session_state:
     st.session_state.decks = load_decks_from_file()
+
+if "card_db" not in st.session_state:
+    st.session_state.card_db = load_card_db()
 
 if "selected_deck" not in st.session_state:
     st.session_state.selected_deck = None
@@ -129,16 +254,31 @@ if "delete_card_mode" not in st.session_state:
 if "quiz_mode" not in st.session_state:
     st.session_state.quiz_mode = False
 
-# For editing/deleting cards
+if "quiz_type" not in st.session_state:
+    st.session_state.quiz_type = "Image → Name"
+
+if "quiz_card_index" not in st.session_state:
+    st.session_state.quiz_card_index = None
+
 if "edit_card_index" not in st.session_state:
     st.session_state.edit_card_index = None
 
 if "delete_card_index" not in st.session_state:
     st.session_state.delete_card_index = None
 
+# Add-card UX state
+if "add_search_query" not in st.session_state:
+    st.session_state.add_search_query = ""
+
+if "add_search_matches" not in st.session_state:
+    st.session_state.add_search_matches = []
+
+if "add_selected_name" not in st.session_state:
+    st.session_state.add_selected_name = None
+
 
 # ======================================================
-#  MAIN UI LAYOUT
+#  MAIN UI
 # ======================================================
 
 st.title("Yu-Gi-Oh Deck Trainer")
@@ -148,15 +288,14 @@ st.title("Yu-Gi-Oh Deck Trainer")
 #  MODE 1 — CREATE NEW DECK
 # ======================================================
 if st.session_state.new_deck_mode:
-
     st.subheader("Create New Deck")
 
     with st.form("new_deck_form", clear_on_submit=True):
         name = st.text_input("Deck Name")
 
-        c, d = st.columns(2)
-        create = c.form_submit_button("Create")
-        cancel = d.form_submit_button("Cancel")
+        c1, c2 = st.columns(2)
+        create = c1.form_submit_button("Create")
+        cancel = c2.form_submit_button("Cancel")
 
         if create and name.strip():
             st.session_state.decks.append({"name": name.strip(), "cards": []})
@@ -170,24 +309,21 @@ if st.session_state.new_deck_mode:
 
 
 # ======================================================
-#  MODE 2 — DECK LIST / TILE UI
+#  MODE 2 — DECK LIST
 # ======================================================
 elif st.session_state.selected_deck is None:
-
     st.subheader("Your Decks")
 
     cols = st.columns(3)
-
-    # Render deck tiles
     for i, deck in enumerate(st.session_state.decks):
-        col = cols[i % 3]
-        with col:
+        with cols[i % 3]:
+            st.markdown('<div class="ygo-tile">', unsafe_allow_html=True)
             if st.button(deck["name"], key=f"deck_{i}", use_container_width=True):
                 st.session_state.selected_deck = deck["name"]
                 st.rerun()
+            st.markdown('</div>', unsafe_allow_html=True)
 
     st.write("---")
-
     if st.button("+ Create New Deck"):
         st.session_state.new_deck_mode = True
         st.rerun()
@@ -197,194 +333,315 @@ elif st.session_state.selected_deck is None:
 #  MODE 3 — INSIDE A DECK
 # ======================================================
 else:
-
-    # Load current deck object
     deck = next(d for d in st.session_state.decks if d["name"] == st.session_state.selected_deck)
 
-    st.header(deck["name"])
+    topbar = st.columns([2, 1, 1])
+    with topbar[0]:
+        st.header(deck["name"])
+    with topbar[1]:
+        if st.button("Back to Decks"):
+            st.session_state.selected_deck = None
+            st.session_state.new_card_mode = False
+            st.session_state.quiz_mode = False
+            st.session_state.edit_card_mode = False
+            st.session_state.delete_card_mode = False
+            st.rerun()
+    with topbar[2]:
+        if st.button("Start Quiz"):
+            st.session_state.quiz_mode = True
+            st.session_state.quiz_card_index = None
+            st.rerun()
+
+    st.write("")
 
     # -------------------------
     # QUIZ MODE
     # -------------------------
     if st.session_state.quiz_mode:
+        st.subheader("Quiz")
 
-        st.subheader("Quiz: What card is this?")
+        if len(deck["cards"]) < 4:
+            st.info("You need at least 4 cards in this deck for quiz mode.")
+            if st.button("Exit Quiz"):
+                st.session_state.quiz_mode = False
+                st.rerun()
+            st.stop()
 
-        # Pick a random card
-        if "quiz_card" not in st.session_state:
-            st.session_state.quiz_card = random.choice(deck["cards"])
+        st.session_state.quiz_type = st.selectbox(
+            "Quiz Type",
+            ["Image → Name", "Description → Name"],
+            index=0 if st.session_state.quiz_type == "Image → Name" else 1
+        )
 
-        target = st.session_state.quiz_card
+        if st.session_state.quiz_card_index is None:
+            st.session_state.quiz_card_index = random.randrange(len(deck["cards"]))
 
-        # Show image
-        if target["image"]:
-            st.image(target["image"], width=250)
+        card = deck["cards"][st.session_state.quiz_card_index]
 
-        # Generate choices
-        choices = [target["name"]]
-        while len(choices) < 4 and len(deck["cards"]) >= 4:
-            c = random.choice(deck["cards"])["name"]
-            if c not in choices:
-                choices.append(c)
+        all_indices = list(range(len(deck["cards"])))
+        all_indices.remove(st.session_state.quiz_card_index)
+        wrong_indices = random.sample(all_indices, 3)
+        choice_indices = wrong_indices + [st.session_state.quiz_card_index]
+        random.shuffle(choice_indices)
 
-        random.shuffle(choices)
+        choices = [deck["cards"][i]["name"] for i in choice_indices]
 
-        answer = st.radio("Choose the card:", choices)
+        if st.session_state.quiz_type == "Image → Name":
+            st.write("Which card is this?")
+            if card.get("image"):
+                st.image(card["image"], width=260)
+            else:
+                st.caption("No artwork saved for this card.")
+        else:
+            st.write("Which card has this effect?")
+            st.info(card.get("description") or "(No description saved)")
 
-        if st.button("Submit Answer"):
-            if answer == target["name"]:
+        picked = st.radio("Choose:", choices, key="quiz_choice")
+
+        c1, c2, c3 = st.columns(3)
+        if c1.button("Submit"):
+            if picked == card["name"]:
                 st.success("Correct!")
             else:
-                st.error(f"Wrong — the correct answer was {target['name']}")
+                st.error(f"Wrong — correct answer: {card['name']}")
 
-            del st.session_state.quiz_card
+        if c2.button("Next"):
+            st.session_state.quiz_card_index = None
+            st.rerun()
 
-        if st.button("Exit Quiz"):
+        if c3.button("Exit Quiz"):
             st.session_state.quiz_mode = False
+            st.session_state.quiz_card_index = None
             st.rerun()
 
         st.stop()
 
     # -------------------------
-    # EDIT CARD MODE
+    # EDIT MODE
     # -------------------------
     if st.session_state.edit_card_mode:
-
         idx = st.session_state.edit_card_index
         card = deck["cards"][idx]
-
-        st.subheader(f"Editing: {card['name']}")
+        st.subheader(f"Edit: {card['name']}")
 
         with st.form("edit_form", clear_on_submit=True):
-            newname = st.text_input("Card Name", value=card["name"])
-            newdesc = st.text_area("Card Description", value=card["description"])
-            newimg = st.file_uploader("Replace Artwork", type=["png", "jpg", "jpeg"])
+            newname = st.text_input("Card Name", value=card.get("name", ""))
+            newdesc = st.text_area("Description", value=card.get("description", ""))
+            replace_img = st.file_uploader("Replace Full Card Image (optional)", type=["png", "jpg", "jpeg"])
 
-            save = st.form_submit_button("Save")
-            cancel = st.form_submit_button("Cancel")
+            c1, c2 = st.columns(2)
+            save = c1.form_submit_button("Save")
+            cancel = c2.form_submit_button("Cancel")
 
             if save:
                 card["name"] = newname
                 card["description"] = newdesc
 
-                if newimg:
-                    img = Image.open(newimg)
-                    art = crop_artwork_area(img)
-                    card["image"] = pil_to_bytes(art)
+                if replace_img:
+                    full_img = Image.open(replace_img).convert("RGB")
+                    full_bytes = pil_to_bytes(full_img)
+                    art_img = crop_artwork_area(full_img)
+                    art_bytes = pil_to_bytes(art_img)
+
+                    card["full_image"] = full_bytes
+                    card["image"] = art_bytes
 
                 save_decks_to_file(st.session_state.decks)
                 st.session_state.edit_card_mode = False
+                st.session_state.edit_card_index = None
                 st.rerun()
 
             if cancel:
                 st.session_state.edit_card_mode = False
+                st.session_state.edit_card_index = None
                 st.rerun()
 
         st.stop()
 
     # -------------------------
-    # DELETE CARD MODE
+    # DELETE MODE
     # -------------------------
     if st.session_state.delete_card_mode:
-
         idx = st.session_state.delete_card_index
         card = deck["cards"][idx]
 
         st.subheader("Delete Card")
-        st.warning(f"Are you sure you want to delete **{card['name']}**?")
+        st.warning(f"Delete **{card['name']}**?")
 
         c1, c2 = st.columns(2)
-
         if c1.button("Yes, Delete"):
             deck["cards"].pop(idx)
             save_decks_to_file(st.session_state.decks)
             st.session_state.delete_card_mode = False
+            st.session_state.delete_card_index = None
             st.rerun()
 
         if c2.button("Cancel"):
             st.session_state.delete_card_mode = False
+            st.session_state.delete_card_index = None
             st.rerun()
 
         st.stop()
 
     # -------------------------
-    # ADD CARD MODE
+    # ADD CARD MODE (NEW UX)
     # -------------------------
     if st.session_state.new_card_mode:
+        st.subheader("Add Card")
 
-        st.subheader("Add New Card")
+        left, right = st.columns([1, 1])
 
-        with st.form("add_form", clear_on_submit=True):
-            name = st.text_input("Card Name")
-            desc = st.text_area("Card Description")
-            img_file = st.file_uploader("Upload Full Card Image", type=["png", "jpg", "jpeg"])
+        with left:
+            st.markdown('<div class="ygo-tile">', unsafe_allow_html=True)
+            st.write("### 1) Type a card name")
+            q = st.text_input("Search", value=st.session_state.add_search_query, placeholder="e.g. dark magician")
 
-            save = st.form_submit_button("Add Card")
-            cancel = st.form_submit_button("Cancel")
+            c1, c2 = st.columns(2)
+            do_search = c1.button("Find")
+            close = c2.button("Close")
 
-            if save:
-                art_bytes = None
+            if close:
+                st.session_state.new_card_mode = False
+                st.session_state.add_search_query = ""
+                st.session_state.add_search_matches = []
+                st.session_state.add_selected_name = None
+                st.rerun()
 
-                if img_file:
-                    full = Image.open(img_file)
-                    art = crop_artwork_area(full)
-                    art_bytes = pil_to_bytes(art)
+            if do_search:
+                st.session_state.add_search_query = q
+                matches = ensure_card_in_local_db(st.session_state.card_db, q)
+                st.session_state.add_search_matches = matches
+                st.session_state.add_selected_name = None
+                st.rerun()
 
+            matches = st.session_state.add_search_matches
+
+            if matches:
+                st.write("### 2) Pick the match")
+                names = [m["name"] for m in matches]
+                selected = st.selectbox("Matches", names)
+                st.session_state.add_selected_name = selected
+            else:
+                st.caption("Tip: type a few letters and click **Find**.")
+
+            st.markdown('</div>', unsafe_allow_html=True)
+
+        # Preview panel
+        with right:
+            st.markdown('<div class="ygo-tile">', unsafe_allow_html=True)
+            st.write("### Preview")
+
+            sel_name = st.session_state.add_selected_name
+            selected_obj = None
+            if sel_name:
+                for m in st.session_state.add_search_matches:
+                    if m["name"] == sel_name:
+                        selected_obj = m
+                        break
+
+            if not selected_obj:
+                st.caption("Search and select a card to preview it here.")
+                st.markdown('</div>', unsafe_allow_html=True)
+                st.stop()
+
+            img_url = selected_obj.get("image_url")
+            img_bytes = download_image_to_bytes(img_url)
+            art_bytes = None
+            full_bytes = img_bytes
+
+            if img_bytes:
+                try:
+                    full_img = Image.open(BytesIO(img_bytes)).convert("RGB")
+                    art_img = crop_artwork_area(full_img)
+                    art_bytes = pil_to_bytes(art_img)
+                except Exception:
+                    art_bytes = img_bytes  # fallback
+
+            if art_bytes:
+                st.image(art_bytes, width=260)
+
+            st.write(f"**Name:** {selected_obj.get('name')}")
+            st.caption(f"Type: {selected_obj.get('type') or '-'}")
+            st.caption(f"ATK/DEF: {selected_obj.get('atk', '-')}/{selected_obj.get('def', '-')}")
+            st.caption(f"Level: {selected_obj.get('level', '-')}")
+            st.caption(f"Race/Attr: {selected_obj.get('race', '-')}/{selected_obj.get('attribute', '-')}")
+
+            with st.expander("Description", expanded=True):
+                st.write(selected_obj.get("description") or "(No description)")
+
+            confirm = st.button("Confirm Add to Deck", use_container_width=True)
+            if confirm:
                 deck["cards"].append({
-                    "name": name,
-                    "description": desc,
-                    "image": art_bytes
+                    "name": selected_obj.get("name"),
+                    "description": selected_obj.get("description"),
+                    "image": art_bytes,
+                    "full_image": full_bytes,
+                    "type": selected_obj.get("type"),
+                    "atk": selected_obj.get("atk"),
+                    "def": selected_obj.get("def"),
+                    "level": selected_obj.get("level"),
+                    "race": selected_obj.get("race"),
+                    "attribute": selected_obj.get("attribute"),
+                    "id": selected_obj.get("id"),
                 })
 
                 save_decks_to_file(st.session_state.decks)
 
                 st.session_state.new_card_mode = False
+                st.session_state.add_search_query = ""
+                st.session_state.add_search_matches = []
+                st.session_state.add_selected_name = None
                 st.rerun()
 
-            if cancel:
-                st.session_state.new_card_mode = False
-                st.rerun()
+            st.markdown('</div>', unsafe_allow_html=True)
 
         st.stop()
 
-
     # -------------------------
-    # NORMAL DECK VIEW
+    # NORMAL DECK VIEW (3-column grid)
     # -------------------------
-    st.subheader("Cards in this deck:")
+    st.subheader("Cards")
 
-    if len(deck["cards"]) == 0:
+    cards = deck["cards"]
+    if not cards:
         st.info("No cards yet. Add one!")
     else:
-        for i, card in enumerate(deck["cards"]):
-            st.write(f"### {card['name']}")
-            st.write(card["description"])
+        cols = st.columns(3)
+        for i, card in enumerate(cards):
+            with cols[i % 3]:
+                st.markdown('<div class="ygo-tile">', unsafe_allow_html=True)
+                if card.get("image"):
+                    st.image(card["image"], width=220)
 
-            if card["image"]:
-                st.image(card["image"], width=220)
+                st.write(f"**{card.get('name','(Unnamed)')}**")
 
-            c1, c2, c3 = st.columns(3)
+                # tiny summary line
+                meta = []
+                if card.get("attribute"):
+                    meta.append(card["attribute"])
+                if card.get("race"):
+                    meta.append(card["race"])
+                if card.get("type"):
+                    meta.append(card["type"])
+                if meta:
+                    st.caption(" • ".join(meta))
 
-            if c1.button("Edit", key=f"edit{i}"):
-                st.session_state.edit_card_mode = True
-                st.session_state.edit_card_index = i
-                st.rerun()
+                if card.get("description"):
+                    st.caption((card["description"][:90] + "...") if len(card["description"]) > 90 else card["description"])
 
-            if c2.button("Delete", key=f"delete{i}"):
-                st.session_state.delete_card_mode = True
-                st.session_state.delete_card_index = i
-                st.rerun()
+                c1, c2 = st.columns(2)
+                if c1.button("Edit", key=f"edit_{i}"):
+                    st.session_state.edit_card_mode = True
+                    st.session_state.edit_card_index = i
+                    st.rerun()
+                if c2.button("Delete", key=f"delete_{i}"):
+                    st.session_state.delete_card_mode = True
+                    st.session_state.delete_card_index = i
+                    st.rerun()
 
-            st.write("---")
+                st.markdown('</div>', unsafe_allow_html=True)
 
+    st.write("---")
     if st.button("+ Add Card"):
         st.session_state.new_card_mode = True
-        st.rerun()
-
-    if st.button("Start Quiz"):
-        st.session_state.quiz_mode = True
-        st.rerun()
-
-    if st.button("Back to Decks"):
-        st.session_state.selected_deck = None
         st.rerun()
