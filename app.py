@@ -23,17 +23,89 @@ st.set_page_config(
 
 st.markdown("""
 <style>
-.block-container { padding-top: 1.1rem; padding-bottom: 2rem; }
-div.stButton > button { border-radius: 12px; padding: 0.6rem 0.9rem; }
+:root{
+  --bg0:#0b0b10;
+  --panel: rgba(255,255,255,0.04);
+  --border: rgba(255,255,255,0.08);
+  --text: rgba(255,255,255,0.92);
+  --muted: rgba(255,255,255,0.70);
 
-.ygo-tile {
-    border: 1px solid rgba(255,255,255,0.08);
-    border-radius: 16px;
-    padding: 12px;
-    background: rgba(255,255,255,0.03);
+  --purple:#b86bff;
+  --purple2:#7a2cff;
+  --gold:#f3c969;
+  --gold2:#caa24a;
 }
-.ygo-muted { opacity: 0.85; }
-hr { border: none; border-top: 1px solid rgba(255,255,255,0.08); margin: 14px 0; }
+
+.block-container { padding-top: 1.0rem; padding-bottom: 2rem; }
+
+/* Buttons */
+div.stButton > button {
+  border-radius: 14px;
+  padding: 0.55rem 0.9rem;
+  border: 1px solid var(--border);
+  background: rgba(255,255,255,0.03);
+}
+div.stButton > button:hover {
+  border-color: rgba(184,107,255,0.55);
+  box-shadow: 0 0 0 2px rgba(184,107,255,0.12) inset;
+}
+
+/* Sidebar polish */
+section[data-testid="stSidebar"] {
+  background: linear-gradient(180deg, rgba(184,107,255,0.10), rgba(243,201,105,0.06));
+  border-right: 1px solid var(--border);
+}
+section[data-testid="stSidebar"] .block-container { padding-top: 1.2rem; }
+
+/* Tiles / panels */
+.ygo-panel {
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  padding: 14px;
+  background: var(--panel);
+  backdrop-filter: blur(10px);
+}
+.ygo-chip {
+  display:inline-block;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: rgba(255,255,255,0.03);
+  color: var(--muted);
+  font-size: 12px;
+  margin-right: 6px;
+}
+.ygo-title {
+  font-weight: 800;
+  letter-spacing: 0.3px;
+}
+.ygo-accent {
+  background: linear-gradient(90deg, var(--purple), var(--gold));
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+hr { border: none; border-top: 1px solid var(--border); margin: 14px 0; }
+
+/* Always-open match list */
+.match-list {
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 10px;
+  background: rgba(0,0,0,0.15);
+  max-height: 320px;
+  overflow-y: auto;
+}
+
+/* Smaller card tiles */
+.card-tile {
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  padding: 10px;
+  background: rgba(255,255,255,0.03);
+}
+.card-name { font-weight: 700; font-size: 14px; }
+.card-meta { color: var(--muted); font-size: 12px; }
+.card-desc { color: var(--muted); font-size: 12px; }
 </style>
 """, unsafe_allow_html=True)
 
@@ -43,10 +115,6 @@ hr { border: none; border-top: 1px solid rgba(255,255,255,0.08); margin: 14px 0;
 # ======================================================
 
 def crop_artwork_area(full_image: Image.Image) -> Image.Image:
-    """
-    Crops the artwork area from a full Yu-Gi-Oh card image
-    using approximate fixed proportions.
-    """
     img_np = np.array(full_image)
     h, w, _ = img_np.shape
 
@@ -161,9 +229,6 @@ def search_card_db_local(card_db, query):
 
 
 def fetch_cards_from_api(query):
-    """
-    YGOProDeck API partial-name search via 'fname'
-    """
     url = "https://db.ygoprodeck.com/api/v7/cardinfo.php"
     try:
         resp = requests.get(url, params={"fname": query, "num": 30, "offset": 0}, timeout=7)
@@ -205,10 +270,6 @@ def download_image_to_bytes(url: str | None) -> bytes | None:
 
 
 def ensure_card_in_local_db(card_db, query):
-    """
-    Searches local first. If not found, fetches from API, stores into local DB,
-    then returns combined matches (local + new).
-    """
     local = search_card_db_local(card_db, query)
     if local:
         return local
@@ -242,14 +303,8 @@ if "selected_deck" not in st.session_state:
 if "new_deck_mode" not in st.session_state:
     st.session_state.new_deck_mode = False
 
-if "new_card_mode" not in st.session_state:
-    st.session_state.new_card_mode = False
-
-if "edit_card_mode" not in st.session_state:
-    st.session_state.edit_card_mode = False
-
-if "delete_card_mode" not in st.session_state:
-    st.session_state.delete_card_mode = False
+if "page" not in st.session_state:
+    st.session_state.page = "Decks"  # Decks | Add Card | Quiz
 
 if "quiz_mode" not in st.session_state:
     st.session_state.quiz_mode = False
@@ -259,6 +314,12 @@ if "quiz_type" not in st.session_state:
 
 if "quiz_card_index" not in st.session_state:
     st.session_state.quiz_card_index = None
+
+if "edit_card_mode" not in st.session_state:
+    st.session_state.edit_card_mode = False
+
+if "delete_card_mode" not in st.session_state:
+    st.session_state.delete_card_mode = False
 
 if "edit_card_index" not in st.session_state:
     st.session_state.edit_card_index = None
@@ -278,16 +339,51 @@ if "add_selected_name" not in st.session_state:
 
 
 # ======================================================
-#  MAIN UI
+#  SIDEBAR NAV
 # ======================================================
 
-st.title("Yu-Gi-Oh Deck Trainer")
+with st.sidebar:
+    st.markdown("## <span class='ygo-title ygo-accent'>Deck Trainer</span>", unsafe_allow_html=True)
+
+    if st.session_state.selected_deck:
+        st.markdown(f"<div class='ygo-chip'>Active Deck</div> <b>{st.session_state.selected_deck}</b>", unsafe_allow_html=True)
+    else:
+        st.caption("Select a deck to begin.")
+
+    st.write("")
+
+    st.session_state.page = st.radio(
+        "Navigation",
+        ["Decks", "Add Card", "Quiz"],
+        index=["Decks", "Add Card", "Quiz"].index(st.session_state.page),
+        label_visibility="collapsed"
+    )
+
+    st.write("")
+    st.markdown("<hr/>", unsafe_allow_html=True)
+
+    if st.button("+ Create Deck", use_container_width=True):
+        st.session_state.new_deck_mode = True
+        st.session_state.page = "Decks"
+        st.rerun()
+
+    if st.button("Back to Decks", use_container_width=True):
+        st.session_state.selected_deck = None
+        st.session_state.page = "Decks"
+        st.rerun()
 
 
 # ======================================================
-#  MODE 1 — CREATE NEW DECK
+#  HEADER
+# ======================================================
+st.markdown("### <span class='ygo-accent'>Yu-Gi-Oh Deck Trainer</span>", unsafe_allow_html=True)
+
+
+# ======================================================
+#  MODE: CREATE NEW DECK
 # ======================================================
 if st.session_state.new_deck_mode:
+    st.markdown("<div class='ygo-panel'>", unsafe_allow_html=True)
     st.subheader("Create New Deck")
 
     with st.form("new_deck_form", clear_on_submit=True):
@@ -307,341 +403,272 @@ if st.session_state.new_deck_mode:
             st.session_state.new_deck_mode = False
             st.rerun()
 
+    st.markdown("</div>", unsafe_allow_html=True)
+    st.stop()
+
 
 # ======================================================
-#  MODE 2 — DECK LIST
+#  PAGE: DECKS
 # ======================================================
-elif st.session_state.selected_deck is None:
+if st.session_state.page == "Decks":
+    st.markdown("<div class='ygo-panel'>", unsafe_allow_html=True)
     st.subheader("Your Decks")
 
     cols = st.columns(3)
     for i, deck in enumerate(st.session_state.decks):
         with cols[i % 3]:
-            st.markdown('<div class="ygo-tile">', unsafe_allow_html=True)
-            if st.button(deck["name"], key=f"deck_{i}", use_container_width=True):
+            count = len(deck.get("cards", []))
+            label = f"{deck['name']} ({count})"
+            if st.button(label, key=f"deck_{i}", use_container_width=True):
                 st.session_state.selected_deck = deck["name"]
                 st.rerun()
-            st.markdown('</div>', unsafe_allow_html=True)
 
-    st.write("---")
-    if st.button("+ Create New Deck"):
-        st.session_state.new_deck_mode = True
-        st.rerun()
+    st.markdown("</div>", unsafe_allow_html=True)
+
+    if st.session_state.selected_deck:
+        st.write("")
+        st.markdown("<div class='ygo-panel'>", unsafe_allow_html=True)
+        st.subheader("Cards")
+
+        deck = next(d for d in st.session_state.decks if d["name"] == st.session_state.selected_deck)
+        cards = deck["cards"]
+
+        if not cards:
+            st.info("No cards yet. Go to **Add Card** in the sidebar.")
+        else:
+            cols = st.columns(3)
+            for i, card in enumerate(cards):
+                with cols[i % 3]:
+                    st.markdown("<div class='card-tile'>", unsafe_allow_html=True)
+
+                    if card.get("image"):
+                        st.image(card["image"], width=190)
+
+                    st.markdown(f"<div class='card-name'>{card.get('name','(Unnamed)')}</div>", unsafe_allow_html=True)
+
+                    meta = []
+                    if card.get("attribute"):
+                        meta.append(card["attribute"])
+                    if card.get("race"):
+                        meta.append(card["race"])
+                    if card.get("type"):
+                        meta.append(card["type"])
+                    if meta:
+                        st.markdown(f"<div class='card-meta'>{' • '.join(meta)}</div>", unsafe_allow_html=True)
+
+                    desc = card.get("description") or ""
+                    if desc:
+                        short = (desc[:85] + "...") if len(desc) > 85 else desc
+                        st.markdown(f"<div class='card-desc'>{short}</div>", unsafe_allow_html=True)
+
+                    c1, c2 = st.columns(2)
+                    if c1.button("Edit", key=f"edit_{i}"):
+                        st.session_state.edit_card_mode = True
+                        st.session_state.edit_card_index = i
+                        st.rerun()
+                    if c2.button("Delete", key=f"delete_{i}"):
+                        st.session_state.delete_card_mode = True
+                        st.session_state.delete_card_index = i
+                        st.rerun()
+
+                    st.markdown("</div>", unsafe_allow_html=True)
+
+        st.markdown("</div>", unsafe_allow_html=True)
 
 
 # ======================================================
-#  MODE 3 — INSIDE A DECK
+#  PAGE: ADD CARD
 # ======================================================
-else:
+elif st.session_state.page == "Add Card":
+    if not st.session_state.selected_deck:
+        st.markdown("<div class='ygo-panel'>", unsafe_allow_html=True)
+        st.info("Pick a deck first (go to **Decks**).")
+        st.markdown("</div>", unsafe_allow_html=True)
+        st.stop()
+
     deck = next(d for d in st.session_state.decks if d["name"] == st.session_state.selected_deck)
 
-    topbar = st.columns([2, 1, 1])
-    with topbar[0]:
-        st.header(deck["name"])
-    with topbar[1]:
-        if st.button("Back to Decks"):
-            st.session_state.selected_deck = None
-            st.session_state.new_card_mode = False
-            st.session_state.quiz_mode = False
-            st.session_state.edit_card_mode = False
-            st.session_state.delete_card_mode = False
-            st.rerun()
-    with topbar[2]:
-        if st.button("Start Quiz"):
-            st.session_state.quiz_mode = True
-            st.session_state.quiz_card_index = None
-            st.rerun()
+    st.markdown("<div class='ygo-panel'>", unsafe_allow_html=True)
+    st.subheader("Add Card (Search → Preview → Confirm)")
 
-    st.write("")
+    left, right = st.columns([1, 1])
 
-    # -------------------------
-    # QUIZ MODE
-    # -------------------------
-    if st.session_state.quiz_mode:
-        st.subheader("Quiz")
-
-        if len(deck["cards"]) < 4:
-            st.info("You need at least 4 cards in this deck for quiz mode.")
-            if st.button("Exit Quiz"):
-                st.session_state.quiz_mode = False
-                st.rerun()
-            st.stop()
-
-        st.session_state.quiz_type = st.selectbox(
-            "Quiz Type",
-            ["Image → Name", "Description → Name"],
-            index=0 if st.session_state.quiz_type == "Image → Name" else 1
-        )
-
-        if st.session_state.quiz_card_index is None:
-            st.session_state.quiz_card_index = random.randrange(len(deck["cards"]))
-
-        card = deck["cards"][st.session_state.quiz_card_index]
-
-        all_indices = list(range(len(deck["cards"])))
-        all_indices.remove(st.session_state.quiz_card_index)
-        wrong_indices = random.sample(all_indices, 3)
-        choice_indices = wrong_indices + [st.session_state.quiz_card_index]
-        random.shuffle(choice_indices)
-
-        choices = [deck["cards"][i]["name"] for i in choice_indices]
-
-        if st.session_state.quiz_type == "Image → Name":
-            st.write("Which card is this?")
-            if card.get("image"):
-                st.image(card["image"], width=260)
-            else:
-                st.caption("No artwork saved for this card.")
-        else:
-            st.write("Which card has this effect?")
-            st.info(card.get("description") or "(No description saved)")
-
-        picked = st.radio("Choose:", choices, key="quiz_choice")
-
-        c1, c2, c3 = st.columns(3)
-        if c1.button("Submit"):
-            if picked == card["name"]:
-                st.success("Correct!")
-            else:
-                st.error(f"Wrong — correct answer: {card['name']}")
-
-        if c2.button("Next"):
-            st.session_state.quiz_card_index = None
-            st.rerun()
-
-        if c3.button("Exit Quiz"):
-            st.session_state.quiz_mode = False
-            st.session_state.quiz_card_index = None
-            st.rerun()
-
-        st.stop()
-
-    # -------------------------
-    # EDIT MODE
-    # -------------------------
-    if st.session_state.edit_card_mode:
-        idx = st.session_state.edit_card_index
-        card = deck["cards"][idx]
-        st.subheader(f"Edit: {card['name']}")
-
-        with st.form("edit_form", clear_on_submit=True):
-            newname = st.text_input("Card Name", value=card.get("name", ""))
-            newdesc = st.text_area("Description", value=card.get("description", ""))
-            replace_img = st.file_uploader("Replace Full Card Image (optional)", type=["png", "jpg", "jpeg"])
-
-            c1, c2 = st.columns(2)
-            save = c1.form_submit_button("Save")
-            cancel = c2.form_submit_button("Cancel")
-
-            if save:
-                card["name"] = newname
-                card["description"] = newdesc
-
-                if replace_img:
-                    full_img = Image.open(replace_img).convert("RGB")
-                    full_bytes = pil_to_bytes(full_img)
-                    art_img = crop_artwork_area(full_img)
-                    art_bytes = pil_to_bytes(art_img)
-
-                    card["full_image"] = full_bytes
-                    card["image"] = art_bytes
-
-                save_decks_to_file(st.session_state.decks)
-                st.session_state.edit_card_mode = False
-                st.session_state.edit_card_index = None
-                st.rerun()
-
-            if cancel:
-                st.session_state.edit_card_mode = False
-                st.session_state.edit_card_index = None
-                st.rerun()
-
-        st.stop()
-
-    # -------------------------
-    # DELETE MODE
-    # -------------------------
-    if st.session_state.delete_card_mode:
-        idx = st.session_state.delete_card_index
-        card = deck["cards"][idx]
-
-        st.subheader("Delete Card")
-        st.warning(f"Delete **{card['name']}**?")
+    with left:
+        st.write("#### 1) Type a card name")
+        q = st.text_input("Search", value=st.session_state.add_search_query, placeholder="e.g. dark magician")
 
         c1, c2 = st.columns(2)
-        if c1.button("Yes, Delete"):
-            deck["cards"].pop(idx)
+        do_search = c1.button("Find")
+        clear = c2.button("Clear")
+
+        if clear:
+            st.session_state.add_search_query = ""
+            st.session_state.add_search_matches = []
+            st.session_state.add_selected_name = None
+            st.rerun()
+
+        if do_search:
+            st.session_state.add_search_query = q
+            matches = ensure_card_in_local_db(st.session_state.card_db, q)
+            st.session_state.add_search_matches = matches
+            st.session_state.add_selected_name = matches[0]["name"] if matches else None
+            st.rerun()
+
+        st.write("#### 2) Pick the match (always open)")
+        matches = st.session_state.add_search_matches
+        if matches:
+            names = [m["name"] for m in matches]
+            show_count = min(10, len(names))
+            visible_names = names[:show_count]
+
+            st.markdown('<div class="match-list">', unsafe_allow_html=True)
+            picked = st.radio(
+                "Matches",
+                visible_names,
+                index=0 if st.session_state.add_selected_name in visible_names else 0,
+                label_visibility="collapsed",
+                key="match_picker"
+            )
+            st.markdown('</div>', unsafe_allow_html=True)
+
+            st.session_state.add_selected_name = picked
+
+            if len(names) > 10:
+                with st.expander(f"More results ({len(names) - 10})"):
+                    extra = st.selectbox("More matches", names[10:], key="more_matches_select")
+                    if st.button("Select this match", key="select_extra"):
+                        st.session_state.add_selected_name = extra
+                        st.rerun()
+        else:
+            st.caption("Type a few letters and press **Find**.")
+
+    with right:
+        st.write("#### Preview")
+        sel_name = st.session_state.add_selected_name
+        selected_obj = None
+        if sel_name:
+            for m in st.session_state.add_search_matches:
+                if m["name"] == sel_name:
+                    selected_obj = m
+                    break
+
+        if not selected_obj:
+            st.caption("Select a card to preview it here.")
+            st.markdown("</div>", unsafe_allow_html=True)
+            st.stop()
+
+        img_url = selected_obj.get("image_url")
+        img_bytes = download_image_to_bytes(img_url)
+        art_bytes = None
+        full_bytes = img_bytes
+
+        if img_bytes:
+            try:
+                full_img = Image.open(BytesIO(img_bytes)).convert("RGB")
+                art_img = crop_artwork_area(full_img)
+                art_bytes = pil_to_bytes(art_img)
+            except Exception:
+                art_bytes = img_bytes
+
+        if art_bytes:
+            st.image(art_bytes, width=240)
+
+        st.markdown(f"**Name:** {selected_obj.get('name')}")
+        st.caption(f"Type: {selected_obj.get('type') or '-'}")
+        st.caption(f"ATK/DEF: {selected_obj.get('atk', '-')}/{selected_obj.get('def', '-')}")
+        st.caption(f"Level: {selected_obj.get('level', '-')}")
+        st.caption(f"Race/Attr: {selected_obj.get('race', '-')}/{selected_obj.get('attribute', '-')}")
+
+        with st.expander("Description", expanded=True):
+            st.write(selected_obj.get("description") or "(No description)")
+
+        if st.button("Confirm Add to Deck", use_container_width=True):
+            deck["cards"].append({
+                "name": selected_obj.get("name"),
+                "description": selected_obj.get("description"),
+                "image": art_bytes,
+                "full_image": full_bytes,
+                "type": selected_obj.get("type"),
+                "atk": selected_obj.get("atk"),
+                "def": selected_obj.get("def"),
+                "level": selected_obj.get("level"),
+                "race": selected_obj.get("race"),
+                "attribute": selected_obj.get("attribute"),
+                "id": selected_obj.get("id"),
+            })
             save_decks_to_file(st.session_state.decks)
-            st.session_state.delete_card_mode = False
-            st.session_state.delete_card_index = None
+            st.success("Added to deck.")
+            st.session_state.add_search_matches = []
+            st.session_state.add_selected_name = None
             st.rerun()
 
-        if c2.button("Cancel"):
-            st.session_state.delete_card_mode = False
-            st.session_state.delete_card_index = None
-            st.rerun()
+    st.markdown("</div>", unsafe_allow_html=True)
 
+
+# ======================================================
+#  PAGE: QUIZ
+# ======================================================
+elif st.session_state.page == "Quiz":
+    if not st.session_state.selected_deck:
+        st.markdown("<div class='ygo-panel'>", unsafe_allow_html=True)
+        st.info("Pick a deck first (go to **Decks**).")
+        st.markdown("</div>", unsafe_allow_html=True)
         st.stop()
 
-    # -------------------------
-    # ADD CARD MODE (NEW UX)
-    # -------------------------
-    if st.session_state.new_card_mode:
-        st.subheader("Add Card")
+    deck = next(d for d in st.session_state.decks if d["name"] == st.session_state.selected_deck)
 
-        left, right = st.columns([1, 1])
+    st.markdown("<div class='ygo-panel'>", unsafe_allow_html=True)
+    st.subheader("Quiz")
 
-        with left:
-            st.markdown('<div class="ygo-tile">', unsafe_allow_html=True)
-            st.write("### 1) Type a card name")
-            q = st.text_input("Search", value=st.session_state.add_search_query, placeholder="e.g. dark magician")
-
-            c1, c2 = st.columns(2)
-            do_search = c1.button("Find")
-            close = c2.button("Close")
-
-            if close:
-                st.session_state.new_card_mode = False
-                st.session_state.add_search_query = ""
-                st.session_state.add_search_matches = []
-                st.session_state.add_selected_name = None
-                st.rerun()
-
-            if do_search:
-                st.session_state.add_search_query = q
-                matches = ensure_card_in_local_db(st.session_state.card_db, q)
-                st.session_state.add_search_matches = matches
-                st.session_state.add_selected_name = None
-                st.rerun()
-
-            matches = st.session_state.add_search_matches
-
-            if matches:
-                st.write("### 2) Pick the match")
-                names = [m["name"] for m in matches]
-                selected = st.selectbox("Matches", names)
-                st.session_state.add_selected_name = selected
-            else:
-                st.caption("Tip: type a few letters and click **Find**.")
-
-            st.markdown('</div>', unsafe_allow_html=True)
-
-        # Preview panel
-        with right:
-            st.markdown('<div class="ygo-tile">', unsafe_allow_html=True)
-            st.write("### Preview")
-
-            sel_name = st.session_state.add_selected_name
-            selected_obj = None
-            if sel_name:
-                for m in st.session_state.add_search_matches:
-                    if m["name"] == sel_name:
-                        selected_obj = m
-                        break
-
-            if not selected_obj:
-                st.caption("Search and select a card to preview it here.")
-                st.markdown('</div>', unsafe_allow_html=True)
-                st.stop()
-
-            img_url = selected_obj.get("image_url")
-            img_bytes = download_image_to_bytes(img_url)
-            art_bytes = None
-            full_bytes = img_bytes
-
-            if img_bytes:
-                try:
-                    full_img = Image.open(BytesIO(img_bytes)).convert("RGB")
-                    art_img = crop_artwork_area(full_img)
-                    art_bytes = pil_to_bytes(art_img)
-                except Exception:
-                    art_bytes = img_bytes  # fallback
-
-            if art_bytes:
-                st.image(art_bytes, width=260)
-
-            st.write(f"**Name:** {selected_obj.get('name')}")
-            st.caption(f"Type: {selected_obj.get('type') or '-'}")
-            st.caption(f"ATK/DEF: {selected_obj.get('atk', '-')}/{selected_obj.get('def', '-')}")
-            st.caption(f"Level: {selected_obj.get('level', '-')}")
-            st.caption(f"Race/Attr: {selected_obj.get('race', '-')}/{selected_obj.get('attribute', '-')}")
-
-            with st.expander("Description", expanded=True):
-                st.write(selected_obj.get("description") or "(No description)")
-
-            confirm = st.button("Confirm Add to Deck", use_container_width=True)
-            if confirm:
-                deck["cards"].append({
-                    "name": selected_obj.get("name"),
-                    "description": selected_obj.get("description"),
-                    "image": art_bytes,
-                    "full_image": full_bytes,
-                    "type": selected_obj.get("type"),
-                    "atk": selected_obj.get("atk"),
-                    "def": selected_obj.get("def"),
-                    "level": selected_obj.get("level"),
-                    "race": selected_obj.get("race"),
-                    "attribute": selected_obj.get("attribute"),
-                    "id": selected_obj.get("id"),
-                })
-
-                save_decks_to_file(st.session_state.decks)
-
-                st.session_state.new_card_mode = False
-                st.session_state.add_search_query = ""
-                st.session_state.add_search_matches = []
-                st.session_state.add_selected_name = None
-                st.rerun()
-
-            st.markdown('</div>', unsafe_allow_html=True)
-
+    if len(deck["cards"]) < 4:
+        st.info("You need at least 4 cards in this deck for quiz mode.")
+        st.markdown("</div>", unsafe_allow_html=True)
         st.stop()
 
-    # -------------------------
-    # NORMAL DECK VIEW (3-column grid)
-    # -------------------------
-    st.subheader("Cards")
+    st.session_state.quiz_type = st.selectbox(
+        "Quiz Type",
+        ["Image → Name", "Description → Name"],
+        index=0 if st.session_state.quiz_type == "Image → Name" else 1
+    )
 
-    cards = deck["cards"]
-    if not cards:
-        st.info("No cards yet. Add one!")
+    if st.session_state.quiz_card_index is None:
+        st.session_state.quiz_card_index = random.randrange(len(deck["cards"]))
+
+    card = deck["cards"][st.session_state.quiz_card_index]
+
+    all_indices = list(range(len(deck["cards"])))
+    all_indices.remove(st.session_state.quiz_card_index)
+    wrong_indices = random.sample(all_indices, 3)
+    choice_indices = wrong_indices + [st.session_state.quiz_card_index]
+    random.shuffle(choice_indices)
+
+    choices = [deck["cards"][i]["name"] for i in choice_indices]
+
+    if st.session_state.quiz_type == "Image → Name":
+        st.write("Which card is this?")
+        if card.get("image"):
+            st.image(card["image"], width=260)
+        else:
+            st.caption("No artwork saved for this card.")
     else:
-        cols = st.columns(3)
-        for i, card in enumerate(cards):
-            with cols[i % 3]:
-                st.markdown('<div class="ygo-tile">', unsafe_allow_html=True)
-                if card.get("image"):
-                    st.image(card["image"], width=220)
+        st.write("Which card has this effect?")
+        st.info(card.get("description") or "(No description saved)")
 
-                st.write(f"**{card.get('name','(Unnamed)')}**")
+    picked = st.radio("Choose:", choices, key="quiz_choice")
 
-                # tiny summary line
-                meta = []
-                if card.get("attribute"):
-                    meta.append(card["attribute"])
-                if card.get("race"):
-                    meta.append(card["race"])
-                if card.get("type"):
-                    meta.append(card["type"])
-                if meta:
-                    st.caption(" • ".join(meta))
+    c1, c2, c3 = st.columns(3)
+    if c1.button("Submit"):
+        if picked == card["name"]:
+            st.success("Correct!")
+        else:
+            st.error(f"Wrong — correct answer: {card['name']}")
 
-                if card.get("description"):
-                    st.caption((card["description"][:90] + "...") if len(card["description"]) > 90 else card["description"])
-
-                c1, c2 = st.columns(2)
-                if c1.button("Edit", key=f"edit_{i}"):
-                    st.session_state.edit_card_mode = True
-                    st.session_state.edit_card_index = i
-                    st.rerun()
-                if c2.button("Delete", key=f"delete_{i}"):
-                    st.session_state.delete_card_mode = True
-                    st.session_state.delete_card_index = i
-                    st.rerun()
-
-                st.markdown('</div>', unsafe_allow_html=True)
-
-    st.write("---")
-    if st.button("+ Add Card"):
-        st.session_state.new_card_mode = True
+    if c2.button("Next"):
+        st.session_state.quiz_card_index = None
         st.rerun()
+
+    if c3.button("Reset"):
+        st.session_state.quiz_card_index = None
+        st.rerun()
+
+    st.markdown("</div>", unsafe_allow_html=True)
