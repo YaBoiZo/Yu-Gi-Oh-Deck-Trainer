@@ -1,1 +1,6 @@
 streamlit
+pillow
+numpy
+requests
+pywebview
+pyinstaller
