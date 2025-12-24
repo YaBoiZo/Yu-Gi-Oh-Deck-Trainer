@@ -1,0 +1,37 @@
+name: Build macOS app (PyInstaller)
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch: {}
+
+jobs:
+  build-macos:
+    runs-on: macos-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v4
+        with:
+          python-version: '3.11'
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install pyinstaller pywebview
+
+      - name: Build macOS app with PyInstaller
+        run: |
+          # Build a one-file, windowed executable. On macOS this may produce a
+          # standalone binary under dist/run_desktop or a .app depending on
+          # OS hooks. Test the binary on a macOS machine for final validation.
+          pyinstaller --noconfirm --onefile --windowed run_desktop.py
+
+      - name: Upload built artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: yu-gi-oh-deck-trainer-macos
+          path: dist/

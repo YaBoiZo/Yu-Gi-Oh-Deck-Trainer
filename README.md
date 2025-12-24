@@ -45,3 +45,23 @@ pyinstaller --noconfirm --onefile run_desktop.py
 Notes:
 - Packaging GUI apps with pywebview may require extra files or OS-specific hooks (webview uses native webviews). If the produced binary fails to open the native webview, the launcher will fall back to opening the default browser.
 - Test the launcher (`python run_desktop.py`) before packaging to ensure all runtime dependencies are present.
+
+## Continuous Integration (build a Windows .exe)
+
+A GitHub Actions workflow is included to build a Windows single-file executable using PyInstaller. The workflow runs on pushes to `main` and can also be run manually from the Actions tab.
+
+After the workflow completes, download the artifact from the workflow run (artifact name: `yu-gi-oh-deck-trainer-windows-exe`). The downloaded ZIP will contain the `dist/` folder with `run_desktop.exe`.
+
+If you prefer to build locally on Windows, see the Packaging section above.
+
+### macOS build (CI and local)
+
+A GitHub Actions workflow is included to build a macOS bundle using PyInstaller. After the workflow completes, download the artifact from the workflow run (artifact name: `yu-gi-oh-deck-trainer-macos`). The downloaded ZIP will contain the `dist/` folder which may contain a standalone binary or an app bundle depending on PyInstaller output on the runner.
+
+To build locally on macOS, use the included helper:
+
+```bash
+./build_mac.sh
+```
+
+Note: building GUI apps on macOS may require additional entitlements or bundling steps to produce a proper `.app` bundle. The produced artifact should be tested on a real macOS machine.
