@@ -1,4 +1,5 @@
 # Yu-Gi-Oh-Deck-Trainer
+# [ci skip] trigger macOS build
 
 A Python Streamlit app to practice and quiz yourself on Yu-Gi-Oh! deck cards.
 
