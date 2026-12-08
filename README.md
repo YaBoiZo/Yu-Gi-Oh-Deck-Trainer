@@ -1,7 +1,8 @@
-# Yu-Gi-Oh-Deck-Trainer
-# [ci skip] trigger macOS build
+# Yu-Gi-Oh! Deck Trainer
 
-A Python Streamlit app to practice and quiz yourself on Yu-Gi-Oh! deck cards.
+![Python](https://img.shields.io/badge/Python-3776AB?logo=python&logoColor=white) ![Streamlit](https://img.shields.io/badge/Streamlit-FF4B4B?logo=streamlit&logoColor=white)
+
+A Python Streamlit app for memorizing a deck: it quizzes you on your cards and uses OCR to read card images. Runs in the browser or as a native desktop window (pywebview), with build scripts for Windows and macOS.
 
 ## Run as a native desktop window
 
